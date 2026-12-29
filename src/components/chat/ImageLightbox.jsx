@@ -1,6 +1,11 @@
 import { useEffect } from "react";
 import { X, Download, ExternalLink, Image as ImageIcon } from "lucide-react";
 
+function isSafeImageUrl(url) {
+  if (!url || typeof url !== "string") return false;
+  return /^(https?:\/\/|data:image\/(png|jpeg|jpg|webp|gif);base64,)/i.test(url.trim());
+}
+
 export default function ImageLightbox({ isOpen, imageUrl, prompt = "Generated Image", onClose }) {
   useEffect(() => {
     if (!isOpen) return;
@@ -46,8 +51,9 @@ export default function ImageLightbox({ isOpen, imageUrl, prompt = "Generated Im
       document.body.removeChild(a);
       URL.revokeObjectURL(blobUrl);
     } catch {
-      // Fallback
-      window.open(imageUrl, "_blank");
+      if (isSafeImageUrl(imageUrl)) {
+        window.open(imageUrl, "_blank", "noopener,noreferrer");
+      }
     }
   };
 
@@ -73,7 +79,11 @@ export default function ImageLightbox({ isOpen, imageUrl, prompt = "Generated Im
             <button
               type="button"
               className="lightbox-btn"
-              onClick={() => window.open(imageUrl, "_blank")}
+              onClick={() => {
+                if (isSafeImageUrl(imageUrl)) {
+                  window.open(imageUrl, "_blank", "noopener,noreferrer");
+                }
+              }}
               title="Open full size in new tab"
             >
               <ExternalLink size={16} />

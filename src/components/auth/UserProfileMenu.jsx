@@ -73,7 +73,7 @@ export default function UserProfileMenu({ user, onLogout }) {
               </span>
               <div className="popover-provider-badge">
                 <span className="google-dot" />
-                <span>Google Verified</span>
+                <span>{user.provider === "demo" ? "Demo Profile" : "Google Verified"}</span>
               </div>
             </div>
           </div>
@@ -88,7 +88,7 @@ export default function UserProfileMenu({ user, onLogout }) {
             </div>
             <div className="profile-stat-row">
               <span className="stat-label">Provider</span>
-              <span className="stat-value">Google OAuth 2.0</span>
+              <span className="stat-value">{user.provider === "demo" ? "Isolated Demo" : "Google OAuth 2.0"}</span>
             </div>
           </div>
 

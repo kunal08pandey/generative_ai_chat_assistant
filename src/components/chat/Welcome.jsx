@@ -14,8 +14,8 @@ const suggestions = [
     icon: ImageIcon,
     title: "Generate AI Images",
     tag: "Gemini / Flux",
-    description: "Create vivid 8K photorealistic artwork or concept designs",
-    prompt: "Generate an image of a futuristic floating city at sunset, 8k photorealistic concept art",
+    description: "Create 1024×1024 artwork or concept designs",
+    prompt: "Generate an image of a futuristic floating city at sunset, photorealistic concept art",
     color: "#8B5CF6",
   },
   {

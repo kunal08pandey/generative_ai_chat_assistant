@@ -159,6 +159,16 @@ export function downloadFile(content, filename, mimeType = "text/plain;charset=u
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function getFilenameFromResponse(res, fallback) {
+  const disposition = res.headers?.get?.("Content-Disposition") || "";
+  const match = disposition.match(/filename="?([^";]+)"?/i);
+  if (match && match[1]) return match[1].trim();
+  const contentType = (res.headers?.get?.("Content-Type") || "").toLowerCase();
+  if (contentType.includes("text/csv")) return fallback.replace(/\.xlsx$/i, ".csv");
+  if (contentType.includes("application/msword")) return fallback.replace(/\.docx$/i, ".doc");
+  return fallback;
+}
+
 /**
  * Export document content to Microsoft Word (.docx or .doc)
  */
@@ -182,7 +192,7 @@ export async function exportToDoc(title = "Document", content = "", filename = "
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = docFilename;
+      a.download = getFilenameFromResponse(res, docFilename);
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -245,7 +255,7 @@ export async function exportToExcel(title = "Spreadsheet", content = "", filenam
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = xlsxFilename;
+      a.download = getFilenameFromResponse(res, xlsxFilename);
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);

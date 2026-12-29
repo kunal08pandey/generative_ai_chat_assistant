@@ -19,10 +19,15 @@ export function useSpeechRecognition({ onTranscript, disabled = false } = {}) {
   const onTranscriptRef = useRef(onTranscript);
   const disabledRef = useRef(disabled);
   const canceledRef = useRef(false);
+  const isTranscribingRef = useRef(false);
 
   useEffect(() => {
     onTranscriptRef.current = onTranscript;
   }, [onTranscript]);
+
+  useEffect(() => {
+    isTranscribingRef.current = isTranscribing;
+  }, [isTranscribing]);
 
   const clearSpeechError = useCallback(() => {
     if (errorTimerRef.current) {
@@ -80,7 +85,7 @@ export function useSpeechRecognition({ onTranscript, disabled = false } = {}) {
   const startListening = useCallback(async (currentInputText = "") => {
     clearSpeechError();
 
-    if (disabledRef.current) {
+    if (disabledRef.current || isTranscribingRef.current) {
       return;
     }
 
@@ -152,13 +157,15 @@ export function useSpeechRecognition({ onTranscript, disabled = false } = {}) {
           return;
         }
 
-        const audioBlob = new Blob(chunks, { type: mimeType || "audio/webm" });
+        const baseMimeType = (mimeType || "audio/webm").split(";")[0];
+        const audioBlob = new Blob(chunks, { type: baseMimeType });
         if (audioBlob.size < 400) {
           showSpeechError("Recording was too short. Please speak into your microphone and try again.");
           return;
         }
 
         setIsTranscribing(true);
+        isTranscribingRef.current = true;
         try {
           const res = await transcribeAudio(audioBlob, `speech.${ext}`);
           const text = (res?.text || res?.data?.text || "").trim();
@@ -174,6 +181,7 @@ export function useSpeechRecognition({ onTranscript, disabled = false } = {}) {
           showSpeechError(err.message || "Failed to transcribe audio with Whisper.");
         } finally {
           setIsTranscribing(false);
+          isTranscribingRef.current = false;
         }
       };
 
@@ -201,6 +209,7 @@ export function useSpeechRecognition({ onTranscript, disabled = false } = {}) {
   // Clean up on component unmount
   useEffect(() => {
     return () => {
+      canceledRef.current = true;
       if (errorTimerRef.current) {
         clearTimeout(errorTimerRef.current);
       }

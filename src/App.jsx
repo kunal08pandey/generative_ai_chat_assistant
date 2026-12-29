@@ -55,7 +55,7 @@ export default function App() {
   });
   const [, setModelsLoaded] = useState(false);
   const [, setConversationsLoaded] = useState(false);
-  const [initializationError] = useState("");
+  const [initializationError, setInitializationError] = useState("");
   const [deleteTarget, setDeleteTarget] = useState(null); // { id, title }
   const [isDeletingChat, setIsDeletingChat] = useState(false);
 
@@ -112,6 +112,10 @@ export default function App() {
     } finally {
       setUser(null);
       setAuthToken("");
+      setConversations([]);
+      setSelectedConversationId("");
+      setMessages([]);
+      setInitializationError("");
       try {
         localStorage.removeItem("auth_user");
         localStorage.removeItem("auth_token");
@@ -124,7 +128,7 @@ export default function App() {
   // Verify session on boot if user exists
   useEffect(() => {
     if (!user) return;
-    getCurrentUserApi(authToken, user.email)
+    getCurrentUserApi(authToken)
       .then((res) => {
         if (res?.user) {
           setUser(res.user);
@@ -136,13 +140,30 @@ export default function App() {
         }
       })
       .catch((err) => {
-        console.warn("Session check notice:", err);
+        if (err?.status === 401) {
+          console.info("Stored session expired or invalid; clearing auth state.");
+          setUser(null);
+          setAuthToken("");
+          setConversations([]);
+          setSelectedConversationId("");
+          setMessages([]);
+          try {
+            localStorage.removeItem("auth_user");
+            localStorage.removeItem("auth_token");
+          } catch {
+            // ignore storage errors
+          }
+        } else {
+          console.warn("Session check notice:", err);
+        }
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  /* ── Load models ── */
+  /* ── Load models (after sign-in) ── */
+  const userId = user?.id || "";
   useEffect(() => {
+    if (!userId) return;
     let isMounted = true;
     getModels()
       .then((data) => {
@@ -173,13 +194,23 @@ export default function App() {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [userId]);
 
-  /* ── Init Chat ── */
+  /* ── Init Chat (runs only for authenticated users and re-runs on login) ── */
   useEffect(() => {
+    if (!userId) {
+      setConversations([]);
+      setSelectedConversationId("");
+      setMessages([]);
+      setInitializationError("");
+      setConversationsLoaded(false);
+      return;
+    }
+
     let isMounted = true;
 
     async function initChat() {
+      setInitializationError("");
       try {
         const data = await fetchConversation();
         if (!isMounted) return;
@@ -190,7 +221,7 @@ export default function App() {
           return;
         }
 
-        // Fallback: create a new conversation thread on backend if empty
+        // Create a new conversation thread on backend if none exist
         const newConversation = await createNewConversation();
         if (!isMounted) return;
 
@@ -198,15 +229,23 @@ export default function App() {
           setConversations([newConversation]);
           setSelectedConversationId(newConversation.id);
         } else {
-          // Local fallback ID if API response payload was empty
-          const fallbackId = `conv-${Date.now()}`;
-          const fallbackObj = { id: fallbackId, title: "New Chat", created_at: new Date().toISOString() };
-          setConversations([fallbackObj]);
-          setSelectedConversationId(fallbackId);
+          setInitializationError("Could not create a conversation thread. Please try again.");
         }
       } catch (error) {
         console.error("Error initialising chat:", error);
         if (!isMounted) return;
+
+        if (error?.status === 401) {
+          setUser(null);
+          setAuthToken("");
+          try {
+            localStorage.removeItem("auth_user");
+            localStorage.removeItem("auth_token");
+          } catch {
+            // ignore
+          }
+          return;
+        }
 
         try {
           const fallbackConv = await createNewConversation();
@@ -219,11 +258,9 @@ export default function App() {
           console.error("Fallback creation failed:", fbErr);
         }
 
-        // Ensure we always have an active thread ID so UI is immediately interactive
-        const localFallbackId = `conv-${Date.now()}`;
-        const localFallbackObj = { id: localFallbackId, title: "New Chat", created_at: new Date().toISOString() };
-        setConversations([localFallbackObj]);
-        setSelectedConversationId(localFallbackId);
+        if (isMounted) {
+          setInitializationError(error?.message || "Unable to connect to the chat service. Please refresh or sign in again.");
+        }
       } finally {
         if (isMounted) setConversationsLoaded(true);
       }
@@ -234,7 +271,7 @@ export default function App() {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [userId]);
 
   useEffect(() => {
     const handleResize = () => setSidebarOpen(window.innerWidth > 768);

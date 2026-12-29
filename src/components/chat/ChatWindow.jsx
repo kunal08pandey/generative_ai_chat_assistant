@@ -145,6 +145,12 @@ export default function ChatWindow({
     const abortControllerRef = useRef(null);
     const selectedConversationRef = useRef(selectedConversationId);
     const imagesRef = useRef(images);
+    const previewUrlsRef = useRef(new Set());
+    const stopListeningRef = useRef(stopListening);
+
+    useEffect(() => {
+        stopListeningRef.current = stopListening;
+    }, [stopListening]);
 
     const convertToBase64 = (file) => {
         return new Promise((resolve, reject) => {
@@ -169,11 +175,12 @@ export default function ChatWindow({
     }, [images]);
 
     useEffect(() => {
+        const prevConvId = selectedConversationRef.current;
         selectedConversationRef.current = selectedConversationId;
-        if (isListening) {
-            stopListening();
+        if (prevConvId && prevConvId !== selectedConversationId) {
+            stopListeningRef.current?.(true);
         }
-    }, [selectedConversationId, isListening, stopListening]);
+    }, [selectedConversationId]);
 
     const [showAttachmentMenu, setShowAttachmentMenu] = useState(false);
     const attachmentMenuRef = useRef(null);
@@ -188,9 +195,14 @@ export default function ChatWindow({
         return () => document.removeEventListener("mousedown", handleClickOutside);
     }, []);
 
-    useEffect(() => () => {
-        abortControllerRef.current?.abort();
-        imagesRef.current.forEach((image) => URL.revokeObjectURL(image.preview));
+    useEffect(() => {
+        const trackedUrls = previewUrlsRef.current;
+        return () => {
+            abortControllerRef.current?.abort();
+            trackedUrls.forEach((url) => URL.revokeObjectURL(url));
+            trackedUrls.clear();
+            imagesRef.current.forEach((image) => URL.revokeObjectURL(image.preview));
+        };
     }, []);
 
     const messagesContainerRef = useRef(null);
@@ -234,19 +246,20 @@ export default function ChatWindow({
             if (isImage) {
                 const base64 = await convertToBase64(file);
                 const preview = URL.createObjectURL(file);
+                previewUrlsRef.current.add(preview);
                 setImages((prev) => [...prev, { name: file.name, base64, preview }]);
             } else {
                 const suffix = file.name.split('.').pop().toLowerCase();
                 if (
-                    ['pdf', 'docx', 'txt', 'xlsx', 'xls', 'xlsm', 'xltx', 'xltm'].includes(suffix) ||
-                    file.type.startsWith('text/') ||
-                    file.type.includes('spreadsheet') ||
-                    file.type.includes('excel') ||
-                    file.type.includes('word')
+                    ['pdf', 'docx', 'txt', 'xlsx', 'xlsm', 'xltx', 'xltm'].includes(suffix) ||
+                    file.type === 'text/plain' ||
+                    file.type === 'application/pdf' ||
+                    file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+                    file.type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
                 ) {
                     setFiles((prev) => [...prev, file]);
                 } else {
-                    alert(`Unsupported file format: ${file.name}`);
+                    alert(`Unsupported file format: ${file.name}. Supported: PDF, DOCX, TXT, XLSX, and images.`);
                 }
             }
         }
@@ -259,7 +272,11 @@ export default function ChatWindow({
     const removeImage = (idx) => {
         setImages((prev) => {
             const newImages = [...prev];
-            URL.revokeObjectURL(newImages[idx].preview);
+            const url = newImages[idx]?.preview;
+            if (url) {
+                URL.revokeObjectURL(url);
+                previewUrlsRef.current.delete(url);
+            }
             return newImages.filter((_, i) => i !== idx);
         });
     };
@@ -338,19 +355,25 @@ export default function ChatWindow({
 
         let assistantAdded = false;
         let streamHadError = false;
+        let responseStarted = false;
 
         try {
             const b64Images = currentImages.map(img => img.base64);
             const mode = currentFiles.length > 0 ? "rag" : "chat";
 
-            // If files are present, upload them first (RAG mode)
+            // If files are present, upload them first and fail loudly if any upload fails
             if (currentFiles.length > 0) {
+                const failedUploads = [];
                 for (const file of currentFiles) {
                     try {
                         await uploadFile(file, controller.signal);
                     } catch (upErr) {
-                        console.error("Document upload warning:", upErr);
+                        if (upErr.name === "AbortError") throw upErr;
+                        failedUploads.push(`${file.name}: ${upErr.message || "Upload failed"}`);
                     }
+                }
+                if (failedUploads.length > 0) {
+                    throw new Error(`Document upload failed — ${failedUploads.join("; ")}`);
                 }
                 setFiles([]);
             }
@@ -510,7 +533,8 @@ export default function ChatWindow({
                 }
 
                 if (event.token) {
-                    if (!hasResponseStarted) {
+                    if (!responseStarted) {
+                        responseStarted = true;
                         setHasResponseStarted(true);
                         setThinkingState(null);
                     }
@@ -600,8 +624,6 @@ export default function ChatWindow({
             setHasResponseStarted(false);
             setThinkingState(null);
             if (abortControllerRef.current === controller) abortControllerRef.current = null;
-            // Clean up preview URLs
-            currentImages.forEach(img => URL.revokeObjectURL(img.preview));
             // Only sync messages from backend if no error occurred, preserving wasStopped on abortion
             if (!streamHadError) {
                 try {
@@ -647,12 +669,7 @@ export default function ChatWindow({
         try {
             const targetMsg = messages[msgIndex];
             if (targetMsg?.id) {
-                try {
-                    await rollbackToMessage(selectedConversationId, targetMsg.id);
-                } catch (rErr) {
-                    console.warn("rollbackToMessage failed, attempting rollbackConversation:", rErr);
-                    await rollbackConversation(selectedConversationId);
-                }
+                await rollbackToMessage(selectedConversationId, targetMsg.id);
             } else {
                 await rollbackConversation(selectedConversationId);
             }
@@ -664,8 +681,7 @@ export default function ChatWindow({
             await handleSend(newText);
         } catch (err) {
             console.error("Error editing message:", err);
-            setMessages((prev) => prev.slice(0, msgIndex));
-            await handleSend(newText);
+            alert(`Could not edit message: ${err.message || "Rollback failed."}`);
         }
     };
 
@@ -722,12 +738,7 @@ export default function ChatWindow({
         try {
             const targetMsg = messages[msgIndex];
             if (targetMsg?.id) {
-                try {
-                    await rollbackToMessage(selectedConversationId, targetMsg.id);
-                } catch (rErr) {
-                    console.warn("rollbackToMessage notice:", rErr);
-                    await rollbackConversation(selectedConversationId);
-                }
+                await rollbackToMessage(selectedConversationId, targetMsg.id);
             } else {
                 await rollbackConversation(selectedConversationId);
             }
@@ -736,8 +747,7 @@ export default function ChatWindow({
             await handleSend(userPrompt);
         } catch (err) {
             console.error("Error regenerating response:", err);
-            setMessages((prev) => prev.slice(0, msgIndex));
-            await handleSend(userPrompt);
+            alert(`Could not regenerate response: ${err.message || "Rollback failed."}`);
         }
     };
 

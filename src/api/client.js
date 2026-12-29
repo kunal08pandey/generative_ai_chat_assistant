@@ -19,11 +19,15 @@ export function getAuthHeaders(customHeaders = {}) {
 async function handleResponse(res) {
   if (!res.ok) {
     const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.error?.message || errorData.detail || `Server error: ${res.status}`);
+    const err = new Error(errorData.error?.message || errorData.detail || `Server error: ${res.status}`);
+    err.status = res.status;
+    throw err;
   }
   const envelope = await res.json();
   if (envelope && envelope.success === false) {
-    throw new Error(envelope.error?.message || "Unknown API Error");
+    const err = new Error(envelope.error?.message || "Unknown API Error");
+    err.status = res.status;
+    throw err;
   }
   return envelope.data;
 }

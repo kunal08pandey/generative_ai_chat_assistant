@@ -82,7 +82,10 @@ export default function ChatHeader({
           provider: providerKey,
           label,
           iconType,
-          models: modelsByProvider[providerKey] || [],
+          models: (modelsByProvider[providerKey] || []).filter((m) => {
+            const l = (m || "").toLowerCase();
+            return !l.includes("whisper") && !l.includes("orpheus") && !l.includes("prompt-guard") && !l.includes("safeguard");
+          }),
         };
       });
     }
@@ -151,13 +154,14 @@ export default function ChatHeader({
   const getModelBadge = (modelName) => {
     const lower = (modelName || "").toLowerCase();
     // Audio models (check whisper first so whisper-large-v3-turbo is Audio, not Vision)
-    if (lower.includes("whisper")) return { label: "Audio", type: "audio" };
+    if (lower.includes("whisper") || lower.includes("orpheus")) return { label: "Audio", type: "audio" };
+    if (lower.includes("prompt-guard") || lower.includes("safeguard")) return { label: "Safety", type: "code" };
     if (lower.includes("argon")) return { label: "Frontier", type: "frontier" };
     if (lower.includes("pro")) return { label: "Pro", type: "pro" };
     if (lower.includes("flash-lite")) return { label: "Lite", type: "lite" };
     if (lower.includes("flash") || lower.includes("versatile") || lower.includes("instant")) return { label: "Fast", type: "fast" };
-    if (lower.includes("coder") || lower.includes("prompt-guard")) return { label: "Code", type: "code" };
-    if (lower.includes("flux") || lower.includes("turbo") || lower.includes("image")) return { label: "Vision", type: "vision" };
+    if (lower.includes("coder")) return { label: "Code", type: "code" };
+    if (lower.includes("flux") || lower.includes("image") || lower.includes("vision")) return { label: "Vision", type: "vision" };
     return null;
   };
 

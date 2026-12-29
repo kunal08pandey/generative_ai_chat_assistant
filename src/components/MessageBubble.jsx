@@ -236,7 +236,9 @@ function ImageArtifact({ src, alt }) {
       document.body.removeChild(a);
       URL.revokeObjectURL(blobUrl);
     } catch {
-      window.open(src, "_blank");
+      if (/^(https?:\/\/|data:image\/(png|jpeg|jpg|webp|gif);base64,)/i.test(String(src || "").trim())) {
+        window.open(src, "_blank", "noopener,noreferrer");
+      }
     }
   };
 

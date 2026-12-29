@@ -15,7 +15,11 @@ export default function TableBlock({ children, ...props }) {
     trs.forEach((tr) => {
       const cells = [];
       tr.querySelectorAll("th, td").forEach((c) => {
-        const text = c.innerText.replace(/"/g, '""').trim();
+        const raw = (c.innerText || "").trim();
+        const safe = ["=", "+", "-", "@", "\t", "\r"].some((ch) => raw.startsWith(ch))
+          ? `'${raw}`
+          : raw;
+        const text = safe.replace(/"/g, '""');
         cells.push(`"${text}"`);
       });
       if (cells.length > 0) {
