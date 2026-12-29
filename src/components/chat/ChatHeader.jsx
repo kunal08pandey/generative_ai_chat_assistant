@@ -22,6 +22,7 @@ export default function ChatHeader({
   setModel,
   models = [],
   modelsByProvider = {},
+  lastRoutedInfo = null,
   darkMode,
   toggleDark,
   conversationTitle,
@@ -127,6 +128,9 @@ export default function ChatHeader({
 
   const getProviderIcon = (modelName) => {
     const lower = (modelName || "").toLowerCase();
+    if (lower === "auto") {
+      return <Sparkles className="model-icon auto-icon" style={{ color: "#6366F1" }} />;
+    }
     if (
       lower.includes("llama-3") ||
       lower.includes("qwen") ||
@@ -153,15 +157,17 @@ export default function ChatHeader({
 
   const getModelBadge = (modelName) => {
     const lower = (modelName || "").toLowerCase();
+    if (lower === "auto") return { label: "Smart", type: "auto" };
     // Audio models (check whisper first so whisper-large-v3-turbo is Audio, not Vision)
     if (lower.includes("whisper") || lower.includes("orpheus")) return { label: "Audio", type: "audio" };
     if (lower.includes("prompt-guard") || lower.includes("safeguard")) return { label: "Safety", type: "code" };
+    if (lower.includes("flux") || lower.includes("imagen")) return { label: "Image", type: "image" };
     if (lower.includes("argon")) return { label: "Frontier", type: "frontier" };
     if (lower.includes("pro")) return { label: "Pro", type: "pro" };
     if (lower.includes("flash-lite")) return { label: "Lite", type: "lite" };
     if (lower.includes("flash") || lower.includes("versatile") || lower.includes("instant")) return { label: "Fast", type: "fast" };
     if (lower.includes("coder")) return { label: "Code", type: "code" };
-    if (lower.includes("flux") || lower.includes("image") || lower.includes("vision")) return { label: "Vision", type: "vision" };
+    if (lower.includes("image") || lower.includes("vision")) return { label: "Vision", type: "vision" };
     return null;
   };
 
@@ -207,7 +213,11 @@ export default function ChatHeader({
             >
               <div className="trigger-content">
                 {getProviderIcon(model)}
-                <span className="trigger-model-name">{model || "Select Model"}</span>
+                <span className="trigger-model-name">
+                  {model === "auto"
+                    ? (lastRoutedInfo?.model ? `Auto · ${lastRoutedInfo.model}` : "Auto")
+                    : (model || "Select Model")}
+                </span>
                 {activeBadge && (
                   <span className={`model-badge badge-${activeBadge.type}`}>
                     {activeBadge.label}
@@ -220,6 +230,30 @@ export default function ChatHeader({
             {isOpen && (
               <div className="model-dropdown-popover" role="listbox">
                 <div className="dropdown-scroll-container">
+                  {/* Auto (Smart Task Routing) */}
+                  <div className="model-group-section">
+                    <div className="model-group-header">
+                      <Sparkles className="group-header-icon gemini-header-icon" />
+                      <span>Recommended</span>
+                    </div>
+                    <div className="model-group-items">
+                      <button
+                        key="auto"
+                        className={`model-dropdown-item ${model === "auto" ? "selected" : ""}`}
+                        onClick={() => handleSelectModel("auto")}
+                        role="option"
+                        aria-selected={model === "auto"}
+                        type="button"
+                      >
+                        <div className="item-left">
+                          <Sparkles className="model-icon auto-icon" style={{ color: "#6366F1" }} />
+                          <span className="item-model-name">Auto (Smart Routing)</span>
+                          <span className="model-badge badge-auto">Smart</span>
+                        </div>
+                        {model === "auto" && <Check className="item-check-icon" />}
+                      </button>
+                    </div>
+                  </div>
                   {groupedModels.map((group) => {
                     if (!group.models || group.models.length === 0) return null;
                     return (

@@ -15,6 +15,11 @@ import WelcomeScreen from "./Welcome";
 import DeleteConfirmModal from "./DeleteConfirmModal";
 import { Paperclip, Send, X, File, Square, Image as ImageIcon, FileCode, ChevronDown, Mic, AlertCircle, Loader2 } from "lucide-react";
 import { useSpeechRecognition } from "../../hooks/useSpeechRecognition";
+import {
+    isImageGenerationModel,
+    isImageGenerationPrompt,
+    resolveImageGenerationModel,
+} from "../../utils/modelRouting";
 
 function normalizeError(err, activeModel) {
     if (typeof err === "object" && err !== null && (err.title || err.message)) {
@@ -96,6 +101,9 @@ export default function ChatWindow({
     selectedConversationId,
     model,
     setModel,
+    models = [],
+    modelsByProvider = {},
+    onModelRouted = null,
     isReady,
     initializationError,
     onTitleUpdate,
@@ -147,6 +155,8 @@ export default function ChatWindow({
     const imagesRef = useRef(images);
     const previewUrlsRef = useRef(new Set());
     const stopListeningRef = useRef(stopListening);
+    const previousModelRef = useRef(null);
+    const autoSwitchedForImageRef = useRef(false);
 
     useEffect(() => {
         stopListeningRef.current = stopListening;
@@ -165,8 +175,33 @@ export default function ChatWindow({
         });
     };
 
+    const handleInputChange = (nextValue) => {
+        setInput(nextValue);
+
+        if (images.length === 0 && files.length === 0 && setModel) {
+            const wantsImage = isImageGenerationPrompt(nextValue);
+            if (wantsImage && !isImageGenerationModel(model)) {
+                const imgModel = resolveImageGenerationModel(models, modelsByProvider);
+                if (imgModel && imgModel !== model) {
+                    if (!autoSwitchedForImageRef.current) {
+                        previousModelRef.current = model;
+                    }
+                    autoSwitchedForImageRef.current = true;
+                    setModel(imgModel);
+                }
+            } else if (!wantsImage && autoSwitchedForImageRef.current && !nextValue.trim()) {
+                const restore = previousModelRef.current;
+                autoSwitchedForImageRef.current = false;
+                previousModelRef.current = null;
+                if (restore) {
+                    setModel(restore);
+                }
+            }
+        }
+    };
+
     const handleSuggestionClick = (text) => {
-        setInput(text);
+        handleInputChange(text);
         textareaRef.current?.focus();
     };
 
@@ -312,20 +347,6 @@ export default function ChatWindow({
         return lower.includes("gemini") || lower.includes("argon");
     };
 
-    // Detect image generation intent from prompt text
-    const isImageGenerationPrompt = (text) => {
-        if (!text) return false;
-        const lower = text.toLowerCase().trim();
-        return /^(?:please\s+|can\s+you\s+(?:please\s+)?|could\s+you\s+(?:please\s+)?|i\s+want\s+(?:you\s+to\s+)?|help\s+me\s+)?(?:generate|create|draw|make|render|produce)\s+(?:an?\s+)?(?:image|picture|photo|photograph|illustration|drawing|art|portrait|wallpaper)/i.test(lower) ||
-            /^(draw|paint|render)\s+/i.test(lower) ||
-            lower.startsWith("generate an image") ||
-            lower.startsWith("generate image") ||
-            lower.startsWith("create an image") ||
-            lower.startsWith("create image") ||
-            lower.startsWith("draw ") ||
-            lower.startsWith("paint ");
-    };
-
     async function handleSend(overrideText = null) {
         if (isListening) {
             stopListening();
@@ -407,23 +428,41 @@ export default function ChatWindow({
             // Detect image generation:
             // - If Gemini model selected → generates image using Gemini (Flash or Flash-Lite)
             // - If non-Gemini model selected → generates image using x/flux2-klein
-            const isFluxModel = model === "x/flux2-klein" || model?.includes("flux");
+            const isFluxModel = isImageGenerationModel(model);
             const isImagePrompt = isImageGenerationPrompt(userText);
             const currentIsGemini = isGeminiModel(model);
+            let requestModel = model;
 
             if ((isFluxModel || isImagePrompt) && currentFiles.length === 0 && currentImages.length === 0) {
                 setHasResponseStarted(true);
-                const activeImageModel = currentIsGemini ? model : "x/flux2-klein";
+                const resolvedImgModel = isFluxModel
+                    ? model
+                    : resolveImageGenerationModel(models, modelsByProvider);
+                requestModel = resolvedImgModel;
+                if (setModel && resolvedImgModel && model !== resolvedImgModel) {
+                    setModel(resolvedImgModel);
+                }
+                const activeImageModel = currentIsGemini && isFluxModel ? model : resolvedImgModel;
+                const routedMeta = {
+                    routed: true,
+                    model: activeImageModel,
+                    provider: isGeminiModel(activeImageModel) ? "gemini" : "ollama",
+                    task: "image_generation",
+                    label: "Image generation",
+                    reason: "Switched automatically for image generation",
+                    auto_switched: model !== activeImageModel,
+                };
+                if (onModelRouted) onModelRouted(routedMeta);
 
                 let geminiThinkingLabel = "Gemini";
-                if (currentIsGemini) {
-                    const mLower = (model || "").toLowerCase();
+                if (isGeminiModel(activeImageModel)) {
+                    const mLower = (activeImageModel || "").toLowerCase();
                     if (mLower.includes("lite")) {
                         geminiThinkingLabel = "Gemini Flash-Lite";
                     } else if (mLower.includes("flash")) {
                         geminiThinkingLabel = "Gemini Flash";
                     } else {
-                        geminiThinkingLabel = `Gemini (${model})`;
+                        geminiThinkingLabel = `Gemini (${activeImageModel})`;
                     }
                 }
 
@@ -431,7 +470,8 @@ export default function ChatWindow({
                     role: "assistant",
                     content: "",
                     isThinking: true,
-                    thinkingModel: currentIsGemini ? geminiThinkingLabel : "x/flux2-klein"
+                    routedInfo: routedMeta,
+                    thinkingModel: isGeminiModel(activeImageModel) ? geminiThinkingLabel : activeImageModel,
                 }]);
                 assistantAdded = true;
 
@@ -443,10 +483,13 @@ export default function ChatWindow({
                         updated[updated.length - 1] = {
                             role: "assistant",
                             content: finalContent,
+                            routedInfo: routedMeta,
                             isThinking: false,
                         };
                         return updated;
                     });
+                    autoSwitchedForImageRef.current = false;
+                    previousModelRef.current = null;
                     setIsLoading(false);
                     setThinkingState(null);
                     return;
@@ -457,7 +500,7 @@ export default function ChatWindow({
 
             const response = await sendChatStream(
                 userText,
-                model,
+                requestModel,
                 mode,
                 conversationId,
                 controller.signal,
@@ -467,8 +510,9 @@ export default function ChatWindow({
             // Add an empty assistant message that we'll fill with streamed tokens
             let fullText = "";
             let streamCitations = null;
+            let streamRoutedInfo = null;
             if (!assistantAdded) {
-                setMessages((prev) => [...prev, { role: "assistant", content: "", isThinking: true, thinkingModel: model }]);
+                setMessages((prev) => [...prev, { role: "assistant", content: "", isThinking: true, thinkingModel: requestModel }]);
                 assistantAdded = true;
             }
 
@@ -476,6 +520,15 @@ export default function ChatWindow({
 
             for await (const event of parseSSEStream(response)) {
                 if (selectedConversationRef.current !== conversationId) break;
+
+                if (event.routed) {
+                    streamRoutedInfo = event;
+                    if (onModelRouted) onModelRouted(event);
+                    if (event.task === "image_generation" && setModel && event.model) {
+                        setModel(event.model);
+                    }
+                    continue;
+                }
 
                 if (event.citations) {
                     streamCitations = event.citations;
@@ -550,6 +603,7 @@ export default function ChatWindow({
                                 role: "assistant",
                                 content: currentText,
                                 citations: citations,
+                                routedInfo: streamRoutedInfo,
                                 isThinking: false,
                                 isStreaming: true,
                             };
@@ -569,6 +623,7 @@ export default function ChatWindow({
                 setThinkingState(null);
                 const finalText = fullText;
                 const citations = streamCitations;
+                const routedInfo = streamRoutedInfo;
                 setMessages((prev) => {
                     const updated = [...prev];
                     if (updated.length > 0 && updated[updated.length - 1].role === "assistant") {
@@ -576,6 +631,7 @@ export default function ChatWindow({
                             role: "assistant",
                             content: finalText,
                             citations: citations,
+                            routedInfo: routedInfo,
                             isThinking: false,
                             isStreaming: false,
                         };
@@ -630,9 +686,11 @@ export default function ChatWindow({
                     const refreshed = await fetchMessages(conversationId);
                     if (selectedConversationRef.current === conversationId && Array.isArray(refreshed) && refreshed.length > 0) {
                         setMessages((current) => {
-                            const wasLastStopped = current.length > 0 && current[current.length - 1].wasStopped;
-                            if (wasLastStopped && refreshed.length > 0) {
-                                refreshed[refreshed.length - 1].wasStopped = true;
+                            const prevLast = current.length > 0 ? current[current.length - 1] : null;
+                            if (prevLast && refreshed.length > 0 && refreshed[refreshed.length - 1].role === "assistant") {
+                                if (prevLast.wasStopped) refreshed[refreshed.length - 1].wasStopped = true;
+                                if (prevLast.routedInfo) refreshed[refreshed.length - 1].routedInfo = prevLast.routedInfo;
+                                if (prevLast.citations) refreshed[refreshed.length - 1].citations = prevLast.citations;
                             }
                             return refreshed;
                         });
@@ -793,6 +851,7 @@ export default function ChatWindow({
                             isStreaming={m.isStreaming || (isLoading && i === messages.length - 1 && !m.isThinking)}
                             isThinking={m.isThinking}
                             thinkingModel={m.thinkingModel}
+                            routedInfo={m.routedInfo}
                             wasStopped={m.wasStopped}
                         />
                     ))
@@ -919,9 +978,13 @@ export default function ChatWindow({
                                         className="gemini-menu-item"
                                         onClick={() => {
                                             setShowAttachmentMenu(false);
-                                            // Don't force model switch — if Gemini is selected, use Gemini for image gen
-                                            if (!isGeminiModel(model)) {
-                                                if (setModel) setModel("x/flux2-klein");
+                                            const imgModel = resolveImageGenerationModel(models, modelsByProvider);
+                                            if (setModel && imgModel && model !== imgModel) {
+                                                if (!autoSwitchedForImageRef.current) {
+                                                    previousModelRef.current = model;
+                                                }
+                                                autoSwitchedForImageRef.current = true;
+                                                setModel(imgModel);
                                             }
                                             setInput((prev) => (prev ? prev : "Generate an image of "));
                                             if (textareaRef.current) textareaRef.current.focus();
@@ -951,7 +1014,7 @@ export default function ChatWindow({
                         <textarea
                             ref={textareaRef}
                             value={input}
-                            onChange={(e) => setInput(e.target.value)}
+                            onChange={(e) => handleInputChange(e.target.value)}
                             onKeyDown={handleKeyDown}
                             placeholder={
                                 isTranscribing

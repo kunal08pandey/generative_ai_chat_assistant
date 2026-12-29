@@ -322,6 +322,7 @@ export default function MessageBubble({
   isStreaming = false,
   isThinking = false,
   thinkingModel = null,
+  routedInfo = null,
   wasStopped = false,
 }) {
   const isUser = role === "user";
@@ -614,6 +615,18 @@ export default function MessageBubble({
                       </div>
                     ))}
                   </div>
+                </div>
+              )}
+
+              {/* Routing indicator badge (shows actual model selected by Auto / image switch) */}
+              {routedInfo?.model && (
+                <div className="routing-pill" title={routedInfo.reason || `Model: ${routedInfo.model}`}>
+                  <Sparkles size={11} />
+                  <span>
+                    {routedInfo.auto_switched ? "Auto → " : ""}
+                    <strong>{routedInfo.model}</strong>
+                    {routedInfo.label ? ` · ${routedInfo.label}` : ""}
+                  </span>
                 </div>
               )}
 

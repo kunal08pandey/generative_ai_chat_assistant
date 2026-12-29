@@ -983,6 +983,52 @@ select {
   border: 1px solid rgba(236, 72, 153, 0.25);
 }
 
+.badge-auto {
+  background: rgba(99, 102, 241, 0.14);
+  color: #6366F1;
+  border: 1px solid rgba(99, 102, 241, 0.3);
+}
+
+.dark .badge-auto {
+  color: #A5B4FC;
+  border-color: rgba(165, 180, 252, 0.35);
+}
+
+.badge-image {
+  background: rgba(217, 70, 239, 0.12);
+  color: #C026D3;
+  border: 1px solid rgba(217, 70, 239, 0.28);
+}
+
+.dark .badge-image {
+  color: #E879F9;
+  border-color: rgba(232, 121, 249, 0.35);
+}
+
+.routing-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  color: var(--muted);
+  background: rgba(99, 102, 241, 0.08);
+  border: 1px solid rgba(99, 102, 241, 0.18);
+  width: fit-content;
+}
+
+.routing-pill strong {
+  color: var(--dark);
+  font-weight: 600;
+}
+
+.dark .routing-pill {
+  background: rgba(99, 102, 241, 0.14);
+  border-color: rgba(129, 140, 248, 0.28);
+}
+
 .badge-audio {
   background: rgba(139, 92, 246, 0.12);
   color: #8B5CF6;

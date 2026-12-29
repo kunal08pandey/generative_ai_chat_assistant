@@ -33,11 +33,12 @@ export default function App() {
   });
   const [model, setModel] = useState(() => {
     try {
-      return localStorage.getItem("selected_model") || "gemini-3.5-flash";
+      return localStorage.getItem("selected_model") || "auto";
     } catch {
-      return "gemini-3.5-flash";
+      return "auto";
     }
   });
+  const [lastRoutedInfo, setLastRoutedInfo] = useState(null);
   const [models, setModels] = useState([]);
   const [modelsByProvider, setModelsByProvider] = useState({});
   const [selectedConversationId, setSelectedConversationId] = useState("");
@@ -83,6 +84,9 @@ export default function App() {
   /* ── Model preference setter ── */
   const handleSetModel = (newModel) => {
     setModel(newModel);
+    if (newModel !== "auto") {
+      setLastRoutedInfo(null);
+    }
     try {
       if (newModel) {
         localStorage.setItem("selected_model", newModel);
@@ -174,13 +178,13 @@ export default function App() {
           setModels(all);
           try {
             const savedModel = localStorage.getItem("selected_model");
-            if (savedModel && all.includes(savedModel)) {
+            if (savedModel === "auto" || (savedModel && all.includes(savedModel))) {
               setModel(savedModel);
             } else {
-              setModel((prev) => (all.includes(prev) ? prev : all[0]));
+              setModel((prev) => (prev === "auto" || all.includes(prev) ? prev : "auto"));
             }
           } catch {
-            setModel((prev) => (all.includes(prev) ? prev : all[0]));
+            setModel((prev) => (prev === "auto" || all.includes(prev) ? prev : "auto"));
           }
         }
       })
@@ -398,6 +402,7 @@ export default function App() {
           setModel={handleSetModel}
           models={models}
           modelsByProvider={modelsByProvider}
+          lastRoutedInfo={lastRoutedInfo}
           darkMode={darkMode}
           toggleDark={toggleDark}
           conversationTitle={selectedConversation?.title}
@@ -416,6 +421,9 @@ export default function App() {
           selectedConversationId={selectedConversationId}
           model={model}
           setModel={handleSetModel}
+          models={models}
+          modelsByProvider={modelsByProvider}
+          onModelRouted={setLastRoutedInfo}
           isReady={isReady}
           initializationError={initializationError}
           isTitled={isTitled}
